@@ -46,8 +46,12 @@ export DEFS INCS
 
 {
     cat "$LIST"
-    xargs -P 8 -n 1 sh -c 'case "$0" in *.c) xcrun clang -MM $DEFS $INCS "$0" ;; *) xcrun clang++ -std=c++17 -MM $DEFS $INCS "$0" ;; esac' < "$LIST" \
-        | tr ' \\' '\n\n' | grep -E '\.(h|inc)$' | grep -v '^/' | sed 's#^\./##'
+    # Once per slice of a universal build: highway and the SIMD paths include different headers on each.
+    for ARCH in arm64 x86_64; do
+        export ARCH
+        xargs -P 8 -n 1 sh -c 'case "$0" in *.c) xcrun clang -arch $ARCH -MM $DEFS $INCS "$0" ;; *) xcrun clang++ -arch $ARCH -std=c++17 -MM $DEFS $INCS "$0" ;; esac' < "$LIST" \
+            | tr ' \\' '\n\n' | grep -E '\.(h|inc)$' | grep -v '^/' | sed 's#^\./##'
+    done
 } | sort -u | while read -r file; do
     case "$file" in
         third_party/brotli/*) dest="$BROTLI/${file#third_party/brotli/}" ;;
