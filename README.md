@@ -14,6 +14,12 @@ and provides `JXLImageEncoder`. The libjxl C API is also available as its own li
 - `JXLImageEncoder`, an `ImageFileEncoder` for `public.jpeg-xl`. Its initializer returns `nil` on a
   system that does not declare that type.
 
+## Concurrency
+
+Swift 6 language mode with strict concurrency checking. An encode is synchronous and owns its own
+libjxl encoder and worker-thread runner. Once the calling task is cancelled the runner refuses
+libjxl's next stage, and the encode throws `CancellationError`.
+
 ## License
 
 The root `LICENSE` (MIT) covers this packaging only. libjxl, Highway, skcms and Brotli are under
