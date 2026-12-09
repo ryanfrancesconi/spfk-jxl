@@ -275,3 +275,66 @@ final class JXLImageEncoderTests: BinTestCase {
         #expect(try pixels(decoded) == pixels(image))
     }
 }
+
+// MARK: - Resolution
+
+extension JXLImageEncoderTests {
+    /// `songbird.jpg` stating 240 ppi in IFD0, as a camera's JPEG does, transcoded by ImageIO into `type`.
+    private func resolutionSource(_ type: UTType, named name: String) async throws -> URL {
+        let metadata = CGImageMetadataCreateMutable()
+
+        for (key, value) in [(kCGImagePropertyTIFFXResolution, 240), (kCGImagePropertyTIFFYResolution, 240), (kCGImagePropertyTIFFResolutionUnit, 2)] {
+            try #require(CGImageMetadataSetValueMatchingImageProperty(metadata, kCGImagePropertyTIFFDictionary, key, value as CFNumber))
+        }
+
+        let jpeg = bin.appending(component: "\(name).jpg", directoryHint: .notDirectory)
+        let destination = try #require(CGImageDestinationCreateWithURL(jpeg as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        let options: [CFString: Any] = [kCGImagePropertyDPIWidth: 240, kCGImagePropertyDPIHeight: 240]
+
+        try CGImageDestinationAddImageAndMetadata(destination, songbird(), metadata, options as CFDictionary)
+        try #require(CGImageDestinationFinalize(destination))
+
+        guard type != .jpeg else { return jpeg }
+
+        let url = bin.appending(component: name, directoryHint: .notDirectory).appendingPathExtension(for: type)
+
+        // A HEIC encode can block its thread.
+        let written = try await BlockingCallLimiter.shared.run {
+            guard let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
+                  let destination = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil)
+            else { return false }
+
+            CGImageDestinationAddImageFromSource(destination, source, 0, nil)
+            return CGImageDestinationFinalize(destination)
+        }
+        try #require(written)
+
+        return url
+    }
+
+    @Test(arguments: [UTType.jpeg.identifier, UTType.heic.identifier, UTType.png.identifier, UTType.tiff.identifier], [ImageMetadataCopyScheme.copyAll, .stripAll])
+    func aSetResolutionReadsBack(identifier: String, scheme: ImageMetadataCopyScheme) async throws {
+        let encoder = try encoder()
+        let input = try await resolutionSource(#require(UTType(identifier)), named: "camera-\(scheme.rawValue)")
+        let source = try readBack(input).properties
+        try #require(source[kCGImagePropertyDPIWidth as String] as? Double == 240)
+
+        for (index, limit) in [nil, ImageSizeLimit.longEdge(pixels: 800)].enumerated() {
+            let output = bin.appending(component: "resolution-\(scheme.rawValue)-\(index)", directoryHint: .notDirectory).appendingPathExtension("jxl")
+            let options = ImageConversionOptions(format: encoder.type.identifier, sizeLimit: limit, resolution: 300, metadata: scheme)
+
+            let written = try await ImageFormatConverter(
+                source: ImageConversionSource(input: input, output: output, options: options),
+                formats: ImageConversionFormats(encoders: [encoder])
+            ).convert().output
+
+            let properties = try readBack(written).properties
+            let width = properties[kCGImagePropertyDPIWidth as String] as? Double
+            let height = properties[kCGImagePropertyDPIHeight as String] as? Double
+
+            #expect(width.map { abs($0 - 300) < 0.01 } == true && height.map { abs($0 - 300) < 0.01 } == true, "\(index): \(String(describing: width)) × \(String(describing: height))")
+        }
+
+        #expect(ImageConversionFormats(encoders: [encoder]).carriesResolution(encoder.type))
+    }
+}
