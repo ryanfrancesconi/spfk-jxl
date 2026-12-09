@@ -299,7 +299,7 @@ extension JXLImageEncoderTests {
         let url = bin.appending(component: name, directoryHint: .notDirectory).appendingPathExtension(for: type)
 
         // A HEIC encode can block its thread.
-        let written = try await BlockingCallLimiter.shared.run {
+        let written = await BlockingCallLimiter.shared.run {
             guard let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
                   let destination = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil)
             else { return false }
